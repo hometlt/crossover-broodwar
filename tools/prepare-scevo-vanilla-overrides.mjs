@@ -1,15 +1,28 @@
 
 import { createHash } from 'node:crypto'
-import { Client, InMemoryTransport } from 'file:///C:/MODDING/modkit-core/apps/mcp/node_modules/@modelcontextprotocol/client/dist/index.mjs'
-import { createHostMcpPort, createModkitMcpServer } from 'file:///C:/MODDING/modkit-core/apps/mcp/dist/index.js'
-import { patchCatalogField } from 'file:///C:/MODDING/modkit-extensions-blizzard/starcraft2/dist/modules/data/services/editing/catalog-field-patch.js'
 
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { parseDocumentInfo } from 'file:///C:/MODDING/modkit-extensions-blizzard/starcraft2/dist/modules/mod/codecs/document-metadata/core/document-info.js'
-import { parseDocumentHeader } from 'file:///C:/MODDING/modkit-extensions-blizzard/starcraft2/dist/modules/mod/codecs/document-metadata/core/document-header.js'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const workspace = process.env.MODKIT_ROOT ?? 'C:/Projects/ModKit'
+const mcp = path.resolve(workspace, 'modkit-core/apps/mcp')
+const starcraft = path.resolve(process.env.MODKIT_BLIZZARD_ROOT ?? path.join(workspace, 'modkit-extensions-blizzard'), 'starcraft2')
+const load = (folder, member) => import(pathToFileURL(path.join(folder, member)).href)
+const [
+  { Client, InMemoryTransport },
+  { createHostMcpPort, createModkitMcpServer },
+  { patchCatalogField },
+  { parseDocumentInfo },
+  { parseDocumentHeader },
+] = await Promise.all([
+  load(mcp, 'node_modules/@modelcontextprotocol/client/dist/index.mjs'),
+  load(mcp, 'dist/index.js'),
+  load(starcraft, 'dist/modules/data/services/editing/catalog-field-patch.js'),
+  load(starcraft, 'dist/modules/mod/codecs/document-metadata/core/document-info.js'),
+  load(starcraft, 'dist/modules/mod/codecs/document-metadata/core/document-header.js'),
+])
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const mods = path.dirname(project)
@@ -61,13 +74,13 @@ function removeOverrides(xml, type, ids, fields) {
   return xml
 }
 
-await fs.mkdir(output)
+await fs.mkdir(output, { recursive: true })
 await fs.cp(path.join(project, 'mods', coreName), core, { recursive: true, errorOnExist: true, force: false })
 await fs.cp(path.join(project, 'mods', multiName), multi, { recursive: true, errorOnExist: true, force: false })
 
 const host = await createHostMcpPort({
-  roots: [output],
-  extensions: ['C:/MODDING/modkit-extensions-blizzard/starcraft2'],
+  roots: [await fs.realpath(output)],
+  extensions: [starcraft],
   allowEdits: true,
   trustExtensions: true,
   sharedModServer: false,
@@ -94,7 +107,7 @@ async function commit(handle,operationId,input){
 try {
   await Promise.all([app.server.connect(serverTransport),client.connect(clientTransport)])
   for (const [root,file,type,ids,fields] of edits) {
-    const {handle}=await call('modkit.open_subject',{path:root})
+    const {handle}=await call('modkit.open_subject',{path:await fs.realpath(root)})
     try {
       const rel=catalog+'/'+file
       const before=await fs.readFile(path.join(root,rel))
@@ -113,7 +126,7 @@ try {
   assert.equal(dependencies.filter(d=>oldCore.test(d)).length,1)
   const updated=dependencies.map(d=>d.replace(oldCore,corePath))
   for(const file of ['DocumentInfo','DocumentHeader']){
-    const {handle}=await call('modkit.open_subject',{path:path.join(multi,file)})
+    const {handle}=await call('modkit.open_subject',{path:await fs.realpath(path.join(multi,file))})
     try{await commit(handle,'edit.content',{dependencies:updated})}
     finally{await call('modkit.close_subject',{handle})}
   }
