@@ -62,7 +62,9 @@ try {
   const own = layers.at(-1)
   const xml = parseDocumentInfo(Buffer.from(await ctx.read(own.id,'DocumentInfo',1024**2)).toString('utf8'))
   const mergedInputs = new Set(layers.map(l=>l.sourcePath.toLowerCase()))
-  const external = documentInfoDependencies(xml).filter(dep=>!mergedInputs.has(dep.match(/(?:^|,)file:(.+)$/i)?.[1]?.replaceAll('\\','/').toLowerCase()))
+  // The source packages name the library sources; the packed file takes both from dist/RTSShared.
+  const librarySource = /(?:^|,)file:Mods\/crossover-library\/(?:mods\/RTSShared|assets\/common-assets)\.SC2Mod$/i
+  const external = documentInfoDependencies(xml).filter(dep=>!librarySource.test(dep.replaceAll('\\','/')) && !mergedInputs.has(dep.match(/(?:^|,)file:(.+)$/i)?.[1]?.replaceAll('\\','/').toLowerCase()))
   const dependencies = [...new Set([...external,sharedDependency])]
   const dependency = {name:'Dependencies',values:[],children:dependencies.map(value=>({name:'Value',values:[value],children:[]}))}
   put('DocumentInfo',writeDocumentInfo({...xml,root:{...xml.root,children:[...xml.root.children.filter(node=>node.name!=='Dependencies'),dependency]}}))
